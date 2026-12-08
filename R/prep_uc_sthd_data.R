@@ -34,7 +34,17 @@ prep_uc_sthd_data <- function(
     redd_file_name = NULL,
     experience_path = NULL,
     experience_file_name = NULL,
-    dabom_file_path = "O:Documents/Git/MyProjects/DabomPriestRapidsSthd/analysis/data/derived_data/estimates",
+    dabom_file_path = file.path("C:",
+                                "Users",
+                                "seek1477",
+                                "Documents",
+                                "Git",
+                                "MyProjects",
+                                "DabomPriestRapidsSthd",
+                                "analysis",
+                                "data",
+                                "derived_data",
+                                "estimates"),
     dabom_file_name = "UC_Sthd_DABOM_",
     brood_file_path = "T:/DFW-Team FP Upper Columbia Escapement - General/UC_Sthd/inputs/Bio Data/Sex and Origin PRD-Brood Comparison Data",
     brood_file_name = "STHD UC Brood Collections_2011 to current.xlsx",
@@ -125,9 +135,9 @@ prep_uc_sthd_data <- function(
 
   dabom_df <- dplyr::tibble(
     spawn_year = query_year,
-    dam_nm = dplyr::if_else(spawn_year %in% c(2011:2015, 2018),
-                            "PriestRapids",
-                            "RockIsland"
+    dam_nm = dplyr::case_when(spawn_year %in% c(2011:2015, 2018) ~ "PriestRapids",
+                              spawn_year >= 2026 ~ "PriestRapids",
+                              .default = "RockIsland"
     )
   )
 
@@ -183,11 +193,13 @@ prep_uc_sthd_data <- function(
   if (basin == "Methow") {
     basin_tags_all <-
       all_tags |>
-      dplyr::filter(stringr::str_detect(path, "LMR")) |>
+      dplyr::filter(stringr::str_detect(path, "LMR") |
+                      stringr::str_detect(path, "MTB")) |>
       dplyr::mutate(
         location = dplyr::case_when(
-          stringr::str_detect(final_node, "^MRC") |
-            stringr::str_detect(final_node, "^LMR") ~ "Lower Methow",
+          stringr::str_detect(final_node, "^MRC") ~ "Lower Methow",
+          stringr::str_detect(final_node, "^LMR") ~ "Lower Methow",
+          stringr::str_detect(final_node, "^MTB") ~ "Lower Methow",
           stringr::str_detect(path, " LBC") ~ "Libby",
           stringr::str_detect(path, " GLC") ~ "Gold",
           stringr::str_detect(path, " BVC") ~ "Beaver",
@@ -445,6 +457,8 @@ prep_uc_sthd_data <- function(
 
     adj_fpr <-
       fpr_all |>
+      filter_out(n_male == 0 |
+                   n_female == 0) |>
       dplyr::select(spawn_year:n_sexed) |>
       dplyr::left_join(sex_err_rate |>
                          dplyr::select(spawn_year,
@@ -490,6 +504,13 @@ prep_uc_sthd_data <- function(
                     prop_m = prop_x,
                     prop_se = prop_x_se) |>
       dplyr::select(dplyr::any_of(names(fpr_all)))
+
+    adj_fpr <-
+      adj_fpr |>
+      dplyr::bind_rows(fpr_all |>
+                  dplyr::filter(n_male == 0 |
+                           n_female == 0) |>
+                    dplyr::select(dplyr::any_of(names(adj_fpr))))
 
     # add other information back
     adj_fpr <-
@@ -821,19 +842,37 @@ prep_uc_sthd_data <- function(
   message("\t Gathering PIT escapement estimates.\n")
 
   if (basin == "Methow") {
-    all_locs <- c(
-      "LMR",
-      "LMR_bb",
-      "MRC_bb",
-      "GLC",
-      "LBC",
-      "MSH",
-      "MRW",
-      "TWR",
-      "CRW",
-      "SCP",
-      "BVC"
-    )
+    if (sum(stringr::str_detect(all_tags$final_node, "MTB")) > 0) {
+      all_locs <- c(
+        "MTB",
+        "MTB_bb",
+        "LMR_bb",
+        "MRC_bb",
+        "GLC",
+        "LBC",
+        "MSH",
+        "MRW",
+        "TWR",
+        "CRW",
+        "SCP",
+        "BVC"
+      )
+    } else {
+
+      all_locs <- c(
+        "LMR",
+        "LMR_bb",
+        "MRC_bb",
+        "GLC",
+        "LBC",
+        "MSH",
+        "MRW",
+        "TWR",
+        "CRW",
+        "SCP",
+        "BVC"
+      )
+    }
   } else if (basin == "Wenatchee") {
     all_locs <- c(
       "ICL",
@@ -917,7 +956,7 @@ prep_uc_sthd_data <- function(
     dplyr::mutate(
       dplyr::across(
         origin,
-        ~ dplyr::case_match(
+        ~ dplyr::replace_values(
           .,
           "W" ~ "Natural",
           "H" ~ "Hatchery"
@@ -925,7 +964,7 @@ prep_uc_sthd_data <- function(
       ),
       dplyr::across(
         location,
-        ~ dplyr::case_match(
+        ~ dplyr::replace_values(
           .,
           "CHL" ~ "Chiwawa",
           "CHM" ~ "Chumstick",
@@ -997,13 +1036,15 @@ prep_uc_sthd_data <- function(
     dplyr::mutate(
       dplyr::across(
         location,
-        ~ dplyr::case_match(
+        ~ dplyr::replace_values(
           .,
           "LWE" ~ "Wen_all",
           "LWE_bb" ~ "Below Tumwater",
           "TUM_bb" ~ "Above Tumwater",
           "UWE_bb" ~ "Above Tumwater",
           "LMR" ~ "Methow_all",
+          "MTB" ~ "Methow_all",
+          "MTB_bb" ~ "Lower Methow",
           "LMR_bb" ~ "Lower Methow",
           "MRC_bb" ~ "Lower Methow"
         )
@@ -1012,7 +1053,7 @@ prep_uc_sthd_data <- function(
     dplyr::mutate(
       dplyr::across(
         origin,
-        ~ dplyr::case_match(
+        ~ dplyr::replace_values(
           .,
           "W" ~ "Natural",
           "H" ~ "Hatchery"
